@@ -1,0 +1,125 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AuctionStatus {
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum BidStatus {
+  WINNING
+  OUTBID
+}
+
+enum ActivityType {
+  AUCTION_CREATED
+  BID_PLACED
+  AUCTION_EXTENDED
+  AUCTION_ENDED
+}
+
+enum NotificationType {
+  OUTBID
+  WON
+  LOST
+  AUCTION_ENDED
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  passwordHash String
+  displayName  String
+  credits      Int            @default(10000)
+  createdAt    DateTime       @default(now())
+  auctions     Auction[]      @relation("SellerAuctions")
+  wonAuctions  Auction[]      @relation("WinnerAuctions")
+  bids         Bid[]
+  notifications Notification[]
+}
+
+model Auction {
+  id                        String        @id @default(cuid())
+  sellerId                  String
+  title                     String
+  description               String
+  imageUrl                  String?
+  startingPrice             Int
+  currentPrice              Int
+  minIncrement              Int
+  startsAt                  DateTime      @default(now())
+  endsAt                    DateTime
+  status                    AuctionStatus @default(LIVE)
+  extensionThresholdSeconds Int           @default(30)
+  extensionSeconds          Int           @default(30)
+  version                   Int           @default(0)
+  closeJobId                String?
+  winnerId                  String?
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+  seller                    User          @relation("SellerAuctions", fields: [sellerId], references: [id], onDelete: Cascade)
+  winner                    User?         @relation("WinnerAuctions", fields: [winnerId], references: [id], onDelete: SetNull)
+  bids                      Bid[]
+  activities                Activity[]
+  notifications             Notification[]
+
+  @@index([status, endsAt])
+  @@index([sellerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Bid {
+  id             String    @id @default(cuid())
+  auctionId      String
+  bidderId       String
+  amount         Int
+  sequence       Int
+  status         BidStatus @default(WINNING)
+  idempotencyKey String
+  extended       Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  auction        Auction   @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  bidder         User      @relation(fields: [bidderId], references: [id], onDelete: Cascade)
+
+  @@unique([bidderId, idempotencyKey])
+  @@unique([auctionId, sequence])
+  @@index([auctionId, createdAt])
+  @@index([auctionId, sequence])
+  @@index([bidderId, createdAt])
+}
+
+model Activity {
+  id        String       @id @default(cuid())
+  auctionId String
+  type      ActivityType
+  payload   Json
+  createdAt DateTime     @default(now())
+  auction   Auction      @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+
+  @@index([auctionId, createdAt])
+  @@index([auctionId, type, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  auctionId String
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  auction   Auction          @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@index([auctionId, type])
+}
